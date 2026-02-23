@@ -1,0 +1,282 @@
+Step 1: Launch EC2 Ubuntu Machine
+
+As shown on page 1, first launch an Ubuntu EC2 instance in AWS.
+
+Then connect to your server using SSH and run:
+
+sudo su
+wget https://raw.githubusercontent.com/akshu20791/Deployment-script/refs/heads/main/jenkins.sh
+chmod 700 jenkins.sh
+./jenkins.sh
+
+http://<your-ec2-public-ip>:8080
+
+Run this command inside EC2:
+
+cat /var/lib/jenkins/secrets/initialAdminPassword
+
+Step 5: Install Suggested Plugins
+
+As shown on page 3, after unlocking:
+
+Click:
+
+Install suggested plugins
+
+Create Jenkins Pipeline
+
+Go to Jenkins Dashboard
+Click New Item
+Select Pipeline
+Name it: addressbook
+
+Scroll to Pipeline section
+Choose Pipeline script
+Paste this corrected pipeline:
+
+pipeline {
+    agent any
+
+    stages {
+
+        stage('GitHub Checkout') {
+            steps {
+                git url: 'https://github.com/akshu20791/addressbook-cicd-project', branch: 'master'
+            }
+        }
+
+        stage('Compile') {
+            steps {
+                sh 'mvn clean compile'
+            }
+        }
+
+        stage('Test') {
+            steps {
+                sh 'mvn test'
+            }
+        }
+
+        stage('Code Quality - PMD') {
+            steps {
+                sh 'mvn pmd:pmd'
+            }
+        }
+
+        stage('Package') {
+            steps {
+                sh 'mvn package'
+            }
+        }
+
+        stage('Deploy to Tomcat') {
+            steps {
+                sh '''
+                cp target/addressbook.war /home/ubuntu/tomcat9/webapps/
+                '''
+            }
+        }
+    }
+}
+
+PART 2: Install and Configure Tomcat
+
+Run these commands in EC2 (Ubuntu):
+
+sudo apt update
+sudo apt install openjdk-17-jdk -y
+
+wget https://archive.apache.org/dist/tomcat/tomcat-9/v9.0.89/bin/apache-tomcat-9.0.89.tar.gz
+tar -xvzf apache-tomcat-9.0.89.tar.gz
+mv apache-tomcat-9.0.89 tomcat9
+
+Change ownership:
+
+sudo chown -R ubuntu:ubuntu tomcat9
+
+Change Port 8080 to 9090
+cd tomcat9/conf
+vi server.xml
+
+Find:
+
+<Connector port="8080" protocol="HTTP/1.1"
+
+Change 8080 → 9090
+
+Save and exit.
+
+Start Tomcat
+cd ../bin
+chmod +x *.sh
+./startup.sh
+
+Now open in browser:
+
+http://<EC2-PUBLIC-IP>:9090
+
+Make sure Security Group allows port 9090.
+
+PART 3: Give Jenkins Permission (Important)
+
+Since Jenkins runs as jenkins user and Tomcat folder belongs to ubuntu user, you must allow permission.
+
+Run:
+
+sudo visudo
+
+Add this line at bottom:
+
+jenkins ALL=(ALL) NOPASSWD: ALL
+
+Then restart Jenkins:
+
+sudo systemctl restart Jenkins
+
+PART 4: Install Required Tools in Jenkins
+
+In Jenkins:
+
+Manage Jenkins → Global Tool Configuration
+
+Add:
+
+JDK
+
+Maven
+
+Also install plugins:
+
+Pipeline
+
+Maven Integration
+
+Git
+
+PMD
+
+Your application will be available at:
+
+http://<EC2-IP>:9090/addressbook
+
+STEP 2: Configure JDK
+
+Go to:
+
+Manage Jenkins → Global Tool Configuration
+
+Scroll to JDK
+
+Click:
+
+Add JDK
+
+Uncheck:
+
+Automatically install
+
+Now give:
+
+Name:
+
+jdk17
+
+If unsure, verify in EC2:
+
+java -version
+update-alternatives --config java
+
+STEP 3: Configure Maven
+
+Still in Global Tool Configuration.
+
+Scroll to Maven.
+
+Click:
+
+Add Maven
+
+Name:
+
+maven3
+
+Uncheck:
+Automatically install
+
+STEP 4: Tell Pipeline to Use Tools
+
+Now modify your pipeline like this:
+
+pipeline {
+    agent any
+
+    tools {
+        jdk 'jdk17'
+        maven 'maven3'
+    }
+
+    stages {
+
+        stage('GitHub Checkout') {
+            steps {
+                git branch: 'master',
+                    url: 'https://github.com/akshu20791/addressbook-cicd-project'
+            }
+        }
+
+        stage('Compile') {
+            steps {
+                sh 'mvn clean compile'
+            }
+        }
+
+        stage('Test') {
+            steps {
+                sh 'mvn test'
+            }
+        }
+
+        stage('Package') {
+            steps {
+                sh 'mvn package'
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                sh 'cp target/addressbook.war /home/ubuntu/tomcat9/webapps/'
+            }
+        }
+    }
+}
+
+Step 1: Check Parent Folder Permissions
+
+Run:
+
+ls -ld /home
+ls -ld /home/ubuntu
+ls -ld /home/ubuntu/tomcat9
+ls -ld /home/ubuntu/tomcat9/webapps
+
+Immediate Fix
+
+Run this:
+
+sudo chmod 755 /home/ubuntu
+
+After that
+
+Restart Jenkins (optional but good practice):
+
+sudo systemctl restart jenkins
+
+Click Build Now again.
+
+After Build Succeeds
+
+Open:
+
+http://18.205.156.92:9090/addressbook
+
+It should work.
